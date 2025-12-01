@@ -1,0 +1,98 @@
+import telebot
+from telebot import types
+
+TOKEN = 'Token'
+bot = telebot.TeleBot(TOKEN)
+
+# Храним состояния игроков {user_id: state}
+user_states = {}
+
+# Данные квеста (состояние: [текст, [варианты]])
+quest_data = {
+    'start': {
+        'text': 'Ты стоишь на перепутье трёх дорог. Куда пойдёшь?',
+        'options': [
+            ('В тёмный лес', 'forest'),
+            ('К горному перевалу', 'mountains'),
+            ('В призрачные болота', 'swamp')
+        ]
+    },
+    'forest': {
+        'text': 'В лесу ты встречаешь старого волшебника. Он предлагает...',
+        'options': [
+            ('Взять волшебный посох', 'staff'),
+            ('Получить карту сокровищ', 'map'),
+            ('Спросить дорогу домой', 'home')
+        ]
+    },
+    'mountains': {
+        'text': 'На перевале дракон преграждает путь!',
+        'options': [
+            ('Сразиться с драконом', 'dragon_fight'),
+            ('Попробовать обойти', 'bypass'),
+            ('Предложить драгоценность', 'treasure')
+        ]
+    },
+    'swamp': {
+        'text': 'В болотах ты находишь древний храм.',
+        'options': [
+            ('Войти в храм', 'temple'),
+            ('Осмотреть периметр', 'around'),
+            ('Быстро уйти прочь', 'leave')
+        ]
+    },
+    'staff': {
+        'text': 'Посох оказался проклятым! Конец.',
+        'options': [('Начать заново', 'start')]
+    },
+    'map': {
+        'text': 'Карта привела к сундуку с золотом! Ты победил! 🏆',
+        'options': [('Играть снова', 'start')]
+    },
+    'dragon_fight': {
+        'text': 'Дракон оказался сильнее... Конец.',
+        'options': [('Начать заново', 'start')]
+    }
+    # Добавьте другие состояния по аналогии
+}
+
+# Обработчик /start и /quest
+@bot.message_handler(commands=['start', 'quest'])
+def start_quest(message):
+    user_id = message.from_user.id
+    user_states[user_id] = 'start'  # Начинаем квест
+    show_scene(user_id, message.chat.id)
+
+# Показ сцены с кнопками
+def show_scene(user_id, chat_id):
+    state = user_states.get(user_id, 'start')
+    scene = quest_data.get(state, quest_data['start'])
+    
+    markup = types.InlineKeyboardMarkup()
+    for text, next_state in scene['options']:
+        # Кнопки отправляют callback_data = next_state
+        markup.add(types.InlineKeyboardButton(text, callback_data=next_state))
+    
+    bot.send_message(chat_id, scene['text'], reply_markup=markup)
+
+# Обработчик нажатий на кнопки
+@bot.callback_query_handler(func=lambda call: True)
+def handle_button_click(call):
+    user_id = call.from_user.id
+    next_state = call.data  # Получаем следующий этап из callback_data
+    
+    # Обновляем состояние игрока
+    user_states[user_id] = next_state
+    
+    # Удаляем старые кнопки (опционально)
+    bot.edit_message_reply_markup(
+        chat_id=call.message.chat.id,
+        message_id=call.message.message_id,
+        reply_markup=None
+    )
+    
+    # Показываем следующую сцену
+    show_scene(user_id, call.message.chat.id)
+
+# Запуск
+bot.polling(none_stop=True)
